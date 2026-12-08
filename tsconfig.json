@@ -13,6 +13,7 @@
     "skipLibCheck": true,
     "outDir": "dist",
     "sourceMap": true,
+    "types": ["node"],
     "allowSyntheticDefaultImports": true,
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true

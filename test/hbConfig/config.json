@@ -1,13 +1,13 @@
 {
   "bridge": {
-    "name": "PluginTemplate",
+    "name": "RiscoDev",
     "username": "AA:BB:CC:DD:EE:FF",
     "port": 51826,
     "pin": "031-45-154"
   },
-  "description": "HomeBridge HTTP Status Control",
+  "description": "Development Homebridge for homebridge-pyrisco",
   "plugins": [
-    "homebridge-plugin-name",
+    "homebridge-pyrisco",
     "homebridge-config-ui-x"
   ],
   "platforms": [
@@ -23,8 +23,12 @@
       "debug": false
     },
     {
-      "name": "homebridge-plugin-name",
-      "platform": "ExampleHomebridgePlugin"
+      "name": "Risco",
+      "platform": "RiscoPanel",
+      "connection": "local",
+      "host": "192.168.1.50",
+      "port": 1000,
+      "code": "5678"
     }
   ],
   "accessories": []
