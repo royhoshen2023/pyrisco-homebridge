@@ -1,23 +1,29 @@
 {
-  "name": "homebridge-plugin-name",
-  "displayName": "Plugin Name",
+  "name": "homebridge-pyrisco",
+  "displayName": "Risco Alarm (pyrisco)",
   "type": "module",
   "version": "1.0.0",
-  "private": true,
-  "description": "A short description about what your plugin does.",
-  "author": "Your Name",
+  "description": "Risco alarm panels in HomeKit, over a direct local connection or Risco Cloud. A TypeScript port of pyrisco.",
+  "author": "royhoshen2023",
   "license": "Apache-2.0",
-  "homepage": "https://github.com/USERNAME/GITHUB_PROJECT_NAME#readme",
+  "homepage": "https://github.com/royhoshen2023/pyrisco-homebridge#readme",
   "repository": {
     "type": "git",
-    "url": "https://github.com/USERNAME/GITHUB_PROJECT_NAME.git"
+    "url": "https://github.com/royhoshen2023/pyrisco-homebridge.git"
   },
   "bugs": {
-    "url": "https://github.com/USERNAME/GITHUB_PROJECT_NAME/issues"
+    "url": "https://github.com/royhoshen2023/pyrisco-homebridge/issues"
   },
   "keywords": [
     "homebridge-plugin",
-    "supports-hap"
+    "supports-hap",
+    "risco",
+    "alarm",
+    "security-system",
+    "lightsys",
+    "agility",
+    "prosys",
+    "wicomm"
   ],
   "main": "dist/index.js",
   "engines": {
@@ -28,10 +34,8 @@
     "build": "rimraf ./dist && tsc",
     "lint": "eslint . --max-warnings=0",
     "prepublishOnly": "npm run lint && npm run build",
-    "watch": "npm run build && npm link && nodemon"
-  },
-  "dependencies": {
-    "homebridge-lib": "^8.1.4"
+    "watch": "npm run build && npm link && nodemon",
+    "test": "rimraf ./dist-test && tsc -p tsconfig.test.json && node --test --test-concurrency=1 \"dist-test/test/unit/*.test.js\""
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

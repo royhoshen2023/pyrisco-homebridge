@@ -1,0 +1,376 @@
+/**
+ * Keeps a connection to the panel alive for the platform, over either
+ * backend, and turns its updates into a common stream of events.
+ */
+
+import { EventEmitter } from 'events';
+import type { Logging } from 'homebridge';
+
+import type { ArmAction, RiscoConfig } from './config.js';
+import { Alarm, CloudEvent, RiscoCloud } from './lib/cloud/riscoCloud.js';
+import {
+  ConnectionLostError, GroupName, MaxRetriesError, OperationError, Partition, UnauthorizedError, Zone, describe,
+} from './lib/common.js';
+import type { LocalSystem } from './lib/local/models.js';
+import { RiscoLocal } from './lib/local/riscoLocal.js';
+
+const MIN_RETRY = 10_000;
+const MAX_RETRY = 300_000;
+
+export interface PanelInfo {
+  /** Stable and unique: the panel serial or the cloud site UUID. */
+  id: string;
+  name: string;
+  model: string;
+  firmware: string;
+}
+
+/**
+ * Events:
+ * - `synced` (info): a session started and every partition and zone was read.
+ * - `partition` (partition), `zone` (zone): a status changed.
+ * - `availability` (available: boolean).
+ */
+export abstract class Backend extends EventEmitter {
+  protected readonly partitions = new Map<number, Partition>();
+  protected readonly zones = new Map<number, Zone>();
+  private _available = false;
+  protected stopped = false;
+  private readonly timers = new Set<() => void>();
+  info: PanelInfo | null = null;
+
+  constructor(protected readonly log: Logging, protected readonly config: RiscoConfig) {
+    super();
+  }
+
+  get available(): boolean {
+    return this._available;
+  }
+
+  protected setAvailable(available: boolean): void {
+    if (available !== this._available) {
+      this._available = available;
+      this.emit('availability', available);
+    }
+  }
+
+  partition(id: number): Partition | undefined {
+    return this.partitions.get(id);
+  }
+
+  zone(id: number): Zone | undefined {
+    return this.zones.get(id);
+  }
+
+  allPartitions(): Partition[] {
+    return [...this.partitions.values()];
+  }
+
+  allZones(): Zone[] {
+    return [...this.zones.values()];
+  }
+
+  abstract start(): void;
+  abstract stop(): Promise<void>;
+  abstract perform(partitionId: number, action: ArmAction | 'disarm'): Promise<void>;
+  abstract bypass(zoneId: number, bypass: boolean): Promise<void>;
+
+  protected updatePartition(partition: Partition): void {
+    this.partitions.set(partition.id, partition);
+    this.emit('partition', partition);
+  }
+
+  protected updateZone(zone: Zone): void {
+    this.zones.set(zone.id, zone);
+    this.emit('zone', zone);
+  }
+
+  /** Sleep, waking early if stopped. */
+  protected wait(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      let timer: NodeJS.Timeout | undefined = undefined;
+      const done = () => {
+        clearTimeout(timer);
+        this.timers.delete(done);
+        resolve();
+      };
+      timer = setTimeout(done, ms);
+      this.timers.add(done);
+    });
+  }
+
+  protected wakeAll(): void {
+    for (const done of [...this.timers]) {
+      done();
+    }
+  }
+}
+
+export class LocalBackend extends Backend {
+  private readonly local: RiscoLocal;
+  private connecting = false;
+  private troubles = '';
+
+  constructor(log: Logging, config: RiscoConfig) {
+    super(log, config);
+    this.local = new RiscoLocal(config.host, config.port, config.code, {
+      encoding: config.encoding,
+      concurrency: config.concurrency,
+      communicationDelay: config.communicationDelay,
+      debug: (message) => log.debug(message),
+      onHandlerError: (error) => log.error('Error handling a panel update:', describe(error)),
+    });
+    this.local.addPartitionHandler((_, p) => this.updatePartition(p));
+    this.local.addZoneHandler((_, z) => this.updateZone(z));
+    this.local.addSystemHandler((s) => this.systemChanged(s));
+    this.local.addEventHandler((event) => {
+      if (this.config.logEvents) {
+        this.log.info('Panel event:', event);
+      }
+    });
+    this.local.addErrorHandler((error) => this.onError(error));
+  }
+
+  start(): void {
+    void this.connectLoop();
+  }
+
+  async stop(): Promise<void> {
+    this.stopped = true;
+    this.wakeAll();
+    await this.local.disconnect();
+  }
+
+  private onError(error: Error): void {
+    if (error instanceof ConnectionLostError) {
+      this.log.warn(`${describe(error)}; reconnecting`);
+      this.setAvailable(false);
+      void this.connectLoop();
+    } else {
+      this.log.debug('Panel reported:', describe(error));
+    }
+  }
+
+  private async connectLoop(): Promise<void> {
+    if (this.connecting) {
+      return;
+    }
+    this.connecting = true;
+    try {
+      let delay = MIN_RETRY;
+      while (!this.stopped) {
+        try {
+          await this.local.connect();
+          break;
+        } catch (error) {
+          if (error instanceof UnauthorizedError) {
+            // Retrying a wrong code fills the panel's log with false-code events.
+            this.log.error('The panel rejected the access code. Fix "code" in the config and restart Homebridge.');
+            return;
+          }
+          const wait = Math.max(delay, this.local.msUntilReconnect());
+          this.log.warn(`Cannot connect to the panel at ${this.config.host}:${this.config.port}: ${describe(error)}. ` +
+            `Retrying in ${Math.round(wait / 1000)} s.`);
+          await this.wait(wait);
+          delay = Math.min(delay * 2, MAX_RETRY);
+        }
+      }
+      if (this.stopped) {
+        await this.local.disconnect();
+        return;
+      }
+      const caps = this.local.panelCapabilities!;
+      this.info = {
+        id: this.local.id!,
+        name: this.local.system?.name || this.config.name,
+        model: caps.panelModel,
+        firmware: caps.panelFirmware,
+      };
+      this.log.info(`Connected to ${caps.panelModel} panel ${this.info.id} (firmware ${caps.panelFirmware}): ` +
+        `${this.local.partitions!.size} partition(s), ${this.local.zones!.size} zone(s).`);
+      this.partitions.clear();
+      this.zones.clear();
+      for (const p of this.local.partitions!.values()) {
+        this.partitions.set(p.id, p.clone());
+      }
+      for (const z of this.local.zones!.values()) {
+        this.zones.set(z.id, z.clone());
+      }
+      if (this.local.system) {
+        this.systemChanged(this.local.system);
+      }
+      this.setAvailable(true);
+      this.emit('synced', this.info);
+    } finally {
+      this.connecting = false;
+    }
+  }
+
+  private systemChanged(system: LocalSystem): void {
+    const troubles = system.troubles.join(', ');
+    if (troubles !== this.troubles) {
+      if (troubles) {
+        this.log.warn('Panel troubles:', troubles);
+      } else if (this.troubles) {
+        this.log.info('Panel troubles cleared');
+      }
+      this.troubles = troubles;
+    }
+  }
+
+  async perform(partitionId: number, action: ArmAction | 'disarm'): Promise<void> {
+    let ok: boolean;
+    if (action === 'disarm') {
+      ok = await this.local.disarm(partitionId);
+    } else if (action === 'arm') {
+      ok = await this.local.arm(partitionId);
+    } else if (action === 'partial') {
+      ok = await this.local.partialArm(partitionId);
+    } else if (action.startsWith('group-')) {
+      ok = await this.local.groupArm(partitionId, action.slice(6) as GroupName);
+    } else {
+      throw new OperationError(`Arm mode ${action} is not enabled`);
+    }
+    if (!ok) {
+      throw new OperationError(`The panel did not acknowledge ${action} for partition ${partitionId}`);
+    }
+    // The new status arrives as a push.
+  }
+
+  async bypass(zoneId: number, bypass: boolean): Promise<void> {
+    await this.local.bypassZone(zoneId, bypass);
+  }
+}
+
+export class CloudBackend extends Backend {
+  private cloud: RiscoCloud;
+  private running = false;
+  private synced = false;
+
+  constructor(log: Logging, config: RiscoConfig) {
+    super(log, config);
+    this.cloud = new RiscoCloud(config.username, config.password, config.pin, {
+      language: config.language,
+      onHandlerError: (error) => log.error('Error handling a cloud update:', describe(error)),
+    });
+    this.cloud.addStateHandler((alarm) => this.onState(alarm));
+    this.cloud.addErrorHandler((error) => this.onError(error));
+    this.cloud.addEventHandler((events) => this.onEvents(events));
+  }
+
+  start(): void {
+    void this.run();
+  }
+
+  async stop(): Promise<void> {
+    this.stopped = true;
+    this.wakeAll();
+    await this.cloud.close();
+  }
+
+  private async run(): Promise<void> {
+    if (this.running) {
+      return;
+    }
+    this.running = true;
+    try {
+      let delay = MIN_RETRY;
+      while (!this.stopped) {
+        try {
+          await this.cloud.close();
+          this.synced = false;
+          await this.cloud.login();
+          this.cloud.subscribeStates();
+          this.log.info(`Logged in to Risco Cloud, site "${this.cloud.siteName}".`);
+          return;
+        } catch (error) {
+          if (error instanceof UnauthorizedError) {
+            this.log.error(`Risco Cloud refused the login: ${describe(error)}. Fix the config and restart Homebridge.`);
+            return;
+          }
+          this.log.warn(`Cannot log in to Risco Cloud: ${describe(error)}. Retrying in ${Math.round(delay / 1000)} s.`);
+          await this.wait(delay);
+          delay = Math.min(delay * 2, MAX_RETRY);
+        }
+      }
+    } finally {
+      this.running = false;
+    }
+  }
+
+  private onError(error: unknown): void {
+    if (error instanceof MaxRetriesError) {
+      this.log.warn(`Lost the Risco Cloud event stream: ${describe(error.lastError)}; logging in again`);
+      this.setAvailable(false);
+      void this.run();
+    } else {
+      this.log.debug('Risco Cloud stream error, reconnecting:', describe(error));
+    }
+  }
+
+  private onEvents(events: CloudEvent[]): void {
+    if (this.config.logEvents) {
+      for (const event of events) {
+        this.log.info('Panel event:', event.text);
+      }
+    }
+  }
+
+  private onState(alarm: Alarm): void {
+    if (alarm.assumedControlPanelState) {
+      this.log.debug('The panel is not answering Risco Cloud; showing the cloud\'s last known state');
+    }
+    if (!this.synced) {
+      this.partitions.clear();
+      this.zones.clear();
+      for (const p of alarm.partitions.values()) {
+        this.partitions.set(p.id, p);
+      }
+      for (const z of alarm.zones.values()) {
+        this.zones.set(z.id, z);
+      }
+      this.info = {
+        id: this.cloud.siteUuid ?? String(this.cloud.siteId),
+        name: this.cloud.siteName ?? this.config.name,
+        model: 'Risco Cloud',
+        firmware: '',
+      };
+      this.synced = true;
+      this.setAvailable(true);
+      this.emit('synced', this.info);
+      return;
+    }
+    this.apply(alarm);
+    this.setAvailable(true);
+  }
+
+  /** Apply what an answer carries; control answers may leave out zones. */
+  private apply(alarm: Alarm): void {
+    for (const p of alarm.partitions.values()) {
+      this.updatePartition(p);
+    }
+    for (const z of alarm.zones.values()) {
+      this.updateZone(z);
+    }
+  }
+
+  async perform(partitionId: number, action: ArmAction | 'disarm'): Promise<void> {
+    let alarm: Alarm;
+    if (action === 'disarm') {
+      alarm = await this.cloud.disarm(partitionId);
+    } else if (action === 'arm') {
+      alarm = await this.cloud.arm(partitionId);
+    } else if (action === 'partial') {
+      alarm = await this.cloud.partialArm(partitionId);
+    } else if (action.startsWith('group-')) {
+      alarm = await this.cloud.groupArm(partitionId, action.slice(6) as GroupName);
+    } else {
+      throw new OperationError(`Arm mode ${action} is not enabled`);
+    }
+    this.apply(alarm);
+  }
+
+  async bypass(zoneId: number, bypass: boolean): Promise<void> {
+    this.apply(await this.cloud.bypassZone(zoneId, bypass));
+  }
+}

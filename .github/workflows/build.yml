@@ -28,6 +28,24 @@ jobs:
       - name: Build the project
         run: npm run build
 
+      # The local-connection tests talk to pyrisco's own scripted panel over TCP.
+      - name: Check out pyrisco for its scripted test panel
+        uses: actions/checkout@v7
+        with:
+          repository: OnFreund/pyrisco
+          path: pyrisco
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Test
+        run: |
+          pip install aiohttp
+          npm test
+        env:
+          PYRISCO_PATH: ${{ github.workspace }}/pyrisco
+
       - name: List, audit, fix outdated dependencies and build again
         run: |
           npm list --outdated

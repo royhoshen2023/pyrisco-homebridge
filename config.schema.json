@@ -1,18 +1,226 @@
 {
-  "pluginAlias": "ExampleHomebridgePlugin",
+  "pluginAlias": "RiscoPanel",
   "pluginType": "platform",
   "singular": true,
   "strictValidation": false,
+  "headerDisplay": "Connects to a Risco alarm panel (LightSYS, Agility, WiComm, ProSYS Plus/GT Plus) directly over the local network, or through Risco Cloud. Each partition becomes a security system and each zone a sensor.",
   "schema": {
     "type": "object",
-    "required": ["name"],
-    "additionalProperties": false,
+    "required": ["name", "connection"],
     "properties": {
       "name": {
         "title": "Name",
         "type": "string",
-        "default": "Example Dynamic Platform"
+        "default": "Risco"
+      },
+      "connection": {
+        "title": "Connection",
+        "type": "string",
+        "default": "local",
+        "oneOf": [
+          { "title": "Local (direct TCP to the panel)", "enum": ["local"] },
+          { "title": "Risco Cloud", "enum": ["cloud"] }
+        ]
+      },
+      "host": {
+        "title": "Panel IP address or host name",
+        "type": "string",
+        "condition": { "functionBody": "return model.connection !== 'cloud';" }
+      },
+      "port": {
+        "title": "Panel port",
+        "type": "integer",
+        "default": 1000,
+        "condition": { "functionBody": "return model.connection !== 'cloud';" }
+      },
+      "code": {
+        "title": "Remote access code",
+        "description": "The panel's remote (installer/RMT) access code. The default on many panels is 5678.",
+        "type": "string",
+        "condition": { "functionBody": "return model.connection !== 'cloud';" }
+      },
+      "encoding": {
+        "title": "Label encoding",
+        "description": "How the panel encodes zone and partition names, for example utf-8, windows-1255 or iso-8859-8.",
+        "type": "string",
+        "default": "utf-8",
+        "condition": { "functionBody": "return model.connection !== 'cloud';" }
+      },
+      "concurrency": {
+        "title": "Commands in flight",
+        "description": "How many commands may wait for an answer at once. Lower it if your panel drops answers.",
+        "type": "integer",
+        "default": 4,
+        "minimum": 1,
+        "condition": { "functionBody": "return model.connection !== 'cloud';" }
+      },
+      "communicationDelay": {
+        "title": "Delay after connecting (seconds)",
+        "description": "Some panels need a pause before the first command.",
+        "type": "number",
+        "default": 0,
+        "minimum": 0,
+        "condition": { "functionBody": "return model.connection !== 'cloud';" }
+      },
+      "username": {
+        "title": "Risco Cloud user name",
+        "type": "string",
+        "condition": { "functionBody": "return model.connection === 'cloud';" }
+      },
+      "password": {
+        "title": "Risco Cloud password",
+        "type": "string",
+        "condition": { "functionBody": "return model.connection === 'cloud';" }
+      },
+      "pin": {
+        "title": "Panel PIN code",
+        "type": "string",
+        "condition": { "functionBody": "return model.connection === 'cloud';" }
+      },
+      "language": {
+        "title": "Language",
+        "type": "string",
+        "default": "en",
+        "condition": { "functionBody": "return model.connection === 'cloud';" }
+      },
+      "armModes": {
+        "title": "HomeKit arm modes",
+        "type": "object",
+        "properties": {
+          "away": {
+            "title": "Away",
+            "type": "string",
+            "default": "arm",
+            "oneOf": [
+              { "title": "Full arm", "enum": ["arm"] },
+              { "title": "Partial (stay) arm", "enum": ["partial"] },
+              { "title": "Arm group A", "enum": ["group-A"] },
+              { "title": "Arm group B", "enum": ["group-B"] },
+              { "title": "Arm group C", "enum": ["group-C"] },
+              { "title": "Arm group D", "enum": ["group-D"] },
+              { "title": "Hide this mode", "enum": ["none"] }
+            ]
+          },
+          "stay": {
+            "title": "Home (stay)",
+            "type": "string",
+            "default": "partial",
+            "oneOf": [
+              { "title": "Full arm", "enum": ["arm"] },
+              { "title": "Partial (stay) arm", "enum": ["partial"] },
+              { "title": "Arm group A", "enum": ["group-A"] },
+              { "title": "Arm group B", "enum": ["group-B"] },
+              { "title": "Arm group C", "enum": ["group-C"] },
+              { "title": "Arm group D", "enum": ["group-D"] },
+              { "title": "Hide this mode", "enum": ["none"] }
+            ]
+          },
+          "night": {
+            "title": "Night",
+            "type": "string",
+            "default": "none",
+            "oneOf": [
+              { "title": "Full arm", "enum": ["arm"] },
+              { "title": "Partial (stay) arm", "enum": ["partial"] },
+              { "title": "Arm group A", "enum": ["group-A"] },
+              { "title": "Arm group B", "enum": ["group-B"] },
+              { "title": "Arm group C", "enum": ["group-C"] },
+              { "title": "Arm group D", "enum": ["group-D"] },
+              { "title": "Hide this mode", "enum": ["none"] }
+            ]
+          }
+        }
+      },
+      "defaultSensor": {
+        "title": "Show zones as",
+        "type": "string",
+        "default": "motion",
+        "oneOf": [
+          { "title": "Motion sensors", "enum": ["motion"] },
+          { "title": "Contact sensors", "enum": ["contact"] },
+          { "title": "Occupancy sensors", "enum": ["occupancy"] },
+          { "title": "Hidden", "enum": ["none"] }
+        ]
+      },
+      "zones": {
+        "title": "Per-zone settings",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["id"],
+          "properties": {
+            "id": {
+              "title": "Zone number",
+              "description": "As numbered by the panel (from 1 for a local connection, from 0 for Risco Cloud).",
+              "type": "integer"
+            },
+            "sensor": {
+              "title": "Show as",
+              "type": "string",
+              "oneOf": [
+                { "title": "Motion sensor", "enum": ["motion"] },
+                { "title": "Contact sensor", "enum": ["contact"] },
+                { "title": "Occupancy sensor", "enum": ["occupancy"] },
+                { "title": "Hidden", "enum": ["none"] }
+              ]
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        }
+      },
+      "bypassSwitches": {
+        "title": "Add a bypass switch to each zone",
+        "type": "boolean",
+        "default": false
+      },
+      "logEvents": {
+        "title": "Log panel events",
+        "type": "boolean",
+        "default": true
       }
     }
-  }
+  },
+  "layout": [
+    "name",
+    "connection",
+    {
+      "type": "fieldset",
+      "title": "Local connection",
+      "condition": { "functionBody": "return model.connection !== 'cloud';" },
+      "items": ["host", "port", "code"]
+    },
+    {
+      "type": "fieldset",
+      "title": "Risco Cloud",
+      "condition": { "functionBody": "return model.connection === 'cloud';" },
+      "items": ["username", { "key": "password", "type": "password" }, "pin", "language"]
+    },
+    {
+      "type": "fieldset",
+      "title": "HomeKit",
+      "items": ["armModes.away", "armModes.stay", "armModes.night", "defaultSensor", "bypassSwitches", "logEvents"]
+    },
+    {
+      "type": "fieldset",
+      "title": "Zones",
+      "expandable": true,
+      "items": [
+        {
+          "key": "zones",
+          "type": "array",
+          "items": ["zones[].id", "zones[].sensor", "zones[].name"]
+        }
+      ]
+    },
+    {
+      "type": "fieldset",
+      "title": "Advanced (local connection)",
+      "expandable": true,
+      "condition": { "functionBody": "return model.connection !== 'cloud';" },
+      "items": ["encoding", "concurrency", "communicationDelay"]
+    }
+  ]
 }
