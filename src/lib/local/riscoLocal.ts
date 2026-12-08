@@ -390,10 +390,12 @@ export class RiscoLocal implements LocalControl {
     let zoneType: number;
     try {
       const [typeValue] = await this.askTwice(`ZTYPE*${zoneId}?`);
-      zoneType = parseInt(typeValue[0], 10);
-      if (Number.isNaN(zoneType)) {
-        throw new RangeError(`Unreadable zone type for zone ${zoneId}: ${typeValue}`);
+      // Like Python's int(): the whole answer, ignoring surrounding spaces
+      // (some panels answer " 5"); zone types can have two digits.
+      if (!/^\s*[+-]?\d+\s*$/.test(typeValue)) {
+        throw new RangeError(`Unreadable zone type for zone ${zoneId}: ${JSON.stringify(typeValue)}`);
       }
+      zoneType = parseInt(typeValue, 10);
     } catch (error) {
       if (error instanceof CommunicationError || !(error instanceof OperationError)) {
         throw error;

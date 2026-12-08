@@ -25,6 +25,17 @@ async def main():
   panel.panel_type = options.get('panel_type', 'RP432')
   panel.labels = {int(k): v for k, v in options.get('labels', {}).items()}
   panel.statuses = {int(k): v for k, v in options.get('statuses', {}).items()}
+  # Raw ZTYPE answers by zone, e.g. {"1": " 5"}, as some panels pad them.
+  zone_types = {int(k): v for k, v in options.get('zone_types', {}).items()}
+  if zone_types:
+    answer = panel._answer
+
+    def _answer(command):
+      key = command.rstrip('?')
+      if key.startswith('ZTYPE*') and key[6:].isdigit() and int(key[6:]) in zone_types:
+        return f'ZTYPE{key[6:]}={zone_types[int(key[6:])]}'
+      return answer(command)
+    panel._answer = _answer
   await panel.start()
   print(f'PORT {panel.port}', flush=True)
 
