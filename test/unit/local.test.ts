@@ -81,6 +81,17 @@ describe('RiscoLocal against pyrisco\'s ScriptedPanel', { skip: !HAVE_PYRISCO &&
     assert.equal(received.filter((c) => c === 'ZBYPAS=5').length, 2);
   });
 
+  test('zone types padded with spaces or with two digits are read whole', async () => {
+    await panel.stop();
+    panel = await FakePanel.start({ zones: [1, 2, 5], partitions: [1], zone_types: { 1: ' 5', 2: '12', 5: '  0' } });
+    local = new RiscoLocal('127.0.0.1', panel.port, '1234');
+    await local.connect();
+    assert.equal(local.zones!.get(1)!.type, 5);
+    assert.equal(local.zones!.get(2)!.type, 12);
+    // Type 0 is an unused zone.
+    assert.equal(local.zones!.has(5), false);
+  });
+
   test('a wrong code is an UnauthorizedError', async () => {
     local = new RiscoLocal('127.0.0.1', panel.port, '9999');
     await assert.rejects(local.connect(), UnauthorizedError);
