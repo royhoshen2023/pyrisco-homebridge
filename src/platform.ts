@@ -6,6 +6,7 @@ import { PartitionAccessory } from './accessories/partition.js';
 import { ZoneAccessory } from './accessories/zone.js';
 import { Backend, CloudBackend, LocalBackend, PanelInfo } from './backend.js';
 import { ConfigError, RiscoConfig, SensorKind, parseConfig } from './config.js';
+import { describe } from './lib/common.js';
 import type { Partition, Zone } from './lib/common.js';
 import { PLATFORM_NAME, PLUGIN_NAME } from './settings.js';
 
@@ -64,7 +65,7 @@ export class RiscoPlatform implements DynamicPlatformPlugin {
 
     api.on('didFinishLaunching', () => this.backend.start());
     api.on('shutdown', () => {
-      void this.backend.stop();
+      this.backend.stop().catch((error) => log.debug('Error while disconnecting:', describe(error)));
     });
   }
 
@@ -80,14 +81,19 @@ export class RiscoPlatform implements DynamicPlatformPlugin {
     }
     // Attach handlers now, so HomeKit gets "No Response" rather than stale values until the panel answers.
     const context = accessory.context as AccessoryContext;
-    if (context.kind === 'partition') {
-      this.partitionAccessories.set(context.id, new PartitionAccessory(this, accessory, context.id));
-    } else if (context.kind === 'zone') {
-      const kind = this.zoneSensor(context.id);
-      if (kind !== 'none') {
-        this.zoneAccessories.set(context.id,
-          new ZoneAccessory(this, accessory, context.id, kind, this.settings.bypassSwitches));
+    try {
+      if (context.kind === 'partition') {
+        this.partitionAccessories.set(context.id, new PartitionAccessory(this, accessory, context.id));
+      } else if (context.kind === 'zone') {
+        const kind = this.zoneSensor(context.id);
+        if (kind !== 'none') {
+          this.zoneAccessories.set(context.id,
+            new ZoneAccessory(this, accessory, context.id, kind, this.settings.bypassSwitches));
+        }
       }
+    } catch (error) {
+      // It is set up again when the panel connects.
+      this.log.error(`Error restoring ${accessory.displayName} from the cache:`, describe(error));
     }
   }
 

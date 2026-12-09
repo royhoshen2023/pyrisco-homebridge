@@ -50,8 +50,25 @@ export abstract class Backend extends EventEmitter {
   protected setAvailable(available: boolean): void {
     if (available !== this._available) {
       this._available = available;
-      this.emit('availability', available);
+      this.safeEmit('availability', available);
     }
+  }
+
+  /**
+   * Emit to the platform's listeners, logging what they throw: an error in
+   * HomeKit bookkeeping must never escape into the connection code.
+   */
+  protected safeEmit(event: string, ...args: unknown[]): void {
+    try {
+      this.emit(event, ...args);
+    } catch (error) {
+      this.log.error(`Error updating HomeKit (${event}):`, describe(error));
+    }
+  }
+
+  /** Run a task in the background, logging anything it throws. */
+  protected background(name: string, task: Promise<void>): void {
+    task.catch((error) => this.log.error(`Unexpected error while ${name}:`, describe(error)));
   }
 
   partition(id: number): Partition | undefined {
@@ -77,12 +94,12 @@ export abstract class Backend extends EventEmitter {
 
   protected updatePartition(partition: Partition): void {
     this.partitions.set(partition.id, partition);
-    this.emit('partition', partition);
+    this.safeEmit('partition', partition);
   }
 
   protected updateZone(zone: Zone): void {
     this.zones.set(zone.id, zone);
-    this.emit('zone', zone);
+    this.safeEmit('zone', zone);
   }
 
   /** Sleep, waking early if stopped. */
@@ -132,7 +149,7 @@ export class LocalBackend extends Backend {
   }
 
   start(): void {
-    void this.connectLoop();
+    this.background('connecting to the panel', this.connectLoop());
   }
 
   async stop(): Promise<void> {
@@ -145,7 +162,7 @@ export class LocalBackend extends Backend {
     if (error instanceof ConnectionLostError) {
       this.log.warn(`${describe(error)}; reconnecting`);
       this.setAvailable(false);
-      void this.connectLoop();
+      this.background('connecting to the panel', this.connectLoop());
     } else {
       this.log.debug('Panel reported:', describe(error));
     }
@@ -200,7 +217,7 @@ export class LocalBackend extends Backend {
         this.systemChanged(this.local.system);
       }
       this.setAvailable(true);
-      this.emit('synced', this.info);
+      this.safeEmit('synced', this.info);
     } finally {
       this.connecting = false;
     }
@@ -259,7 +276,7 @@ export class CloudBackend extends Backend {
   }
 
   start(): void {
-    void this.run();
+    this.background('connecting to Risco Cloud', this.run());
   }
 
   async stop(): Promise<void> {
@@ -302,7 +319,7 @@ export class CloudBackend extends Backend {
     if (error instanceof MaxRetriesError) {
       this.log.warn(`Lost the Risco Cloud event stream: ${describe(error.lastError)}; logging in again`);
       this.setAvailable(false);
-      void this.run();
+      this.background('connecting to Risco Cloud', this.run());
     } else {
       this.log.debug('Risco Cloud stream error, reconnecting:', describe(error));
     }
@@ -337,7 +354,7 @@ export class CloudBackend extends Backend {
       };
       this.synced = true;
       this.setAvailable(true);
-      this.emit('synced', this.info);
+      this.safeEmit('synced', this.info);
       return;
     }
     this.apply(alarm);

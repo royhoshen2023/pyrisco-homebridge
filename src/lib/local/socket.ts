@@ -357,8 +357,13 @@ export class RiscoSocket {
   private attachReader(session: Session): void {
     const { socket } = session;
     socket.on('data', (chunk: Buffer) => {
-      session.buffer = session.buffer.length ? Buffer.concat([session.buffer, chunk]) : chunk;
-      this.readFrames(session);
+      try {
+        session.buffer = session.buffer.length ? Buffer.concat([session.buffer, chunk]) : chunk;
+        this.readFrames(session);
+      } catch (error) {
+        // Never let a reading bug escape a socket event; end the session instead.
+        this.onReadFailure(session, new ReadFailure(`Error reading from the panel: ${describe(error)}`, { cause: error }));
+      }
     });
     const ended = (error?: Error) => this.onReadFailure(
       session, new ReadFailure(error ? describe(error) : 'Connection closed by the panel', { cause: error }));
