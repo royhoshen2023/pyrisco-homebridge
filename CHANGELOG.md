@@ -1,0 +1,64 @@
+# Changelog
+
+## 0.1.0 (first release)
+
+The first release of homebridge-pyrisco: Risco alarm systems in the Apple Home app, through a
+TypeScript translation of [pyrisco](https://github.com/OnFreund/pyrisco), the library behind Home
+Assistant's Risco integration.
+
+This is an early version. It is tested against pyrisco's simulated panel and a simulated Risco Cloud,
+but has had little use with real panels. Please
+[report problems](https://github.com/royhoshen2023/pyrisco-homebridge/issues) with the lines from the
+Homebridge log that start with `[Risco]`.
+
+### Connections
+
+- **Local**: connects directly to the panel over your network, with the panel's remote access code.
+  Status changes arrive instantly.
+- **Risco Cloud**: connects through `riscocloud.com` with your Risco app login and PIN. Status changes
+  arrive over the cloud's event stream.
+- Supported panels: LightSYS, LightSYS+, LightSYS Air, Agility, Agility 4, WiComm, WiComm Pro, and
+  ProSYS Plus / GT Plus.
+
+### In the Home app
+
+- Each partition is a **security system** with Away, Home, Night and Off, and shows **Triggered**
+  during an alarm.
+- You choose what Away, Home and Night do: full arm, partial (stay) arm, or arming one of groups A to
+  D. Unused modes can be hidden.
+- Each zone is a **motion**, **contact** or **occupancy sensor**, chosen for all zones or zone by zone,
+  or hidden. Zones show low battery (local connection) and appear inactive while bypassed.
+- Optional **bypass switch** for every zone.
+
+### Reliability
+
+- When the panel can't be reached, accessories show **No Response**, and the plugin reconnects on its
+  own, waiting longer between attempts up to 5 minutes.
+- Keeps pyrisco's protection against a dropping connection: lost answers, unreadable frames and stale
+  encryption after a reconnect close the session cleanly, and a panel that keeps dropping is not
+  reconnected to in a tight loop.
+- A wrong local access code stops the retries, because each attempt records a wrong-code event on the
+  panel.
+- Panel troubles (AC power, low battery, box tamper and so on) and panel events are written to the
+  Homebridge log.
+
+### Setup
+
+- Settings form in the Homebridge UI.
+- Requires Homebridge 1.8 or later (Homebridge 2 works) and Node.js 22 (22.12 or later), 24 or 26.
+
+### Fixed before release
+
+- Panels that pad their zone type answers with a space (for example ` 5`) failed to connect with
+  "Unreadable zone type". Zone types are now read whole, as pyrisco does, which also fixes two-digit
+  zone types.
+- Installing straight from GitHub left the plugin uncompiled, so Homebridge could not load it.
+
+### Known limitations
+
+- Risco Cloud uses the first site on the account.
+- Low battery for zones is only reported over the local connection.
+- The local connection doesn't report the panel's exit delay. If the panel sends a status update during
+  the countdown, the Home app may briefly show Off before it shows the partition armed.
+- Night mode mapped to a group, and the Risco Cloud connection, have not yet been tried on a real
+  panel.
