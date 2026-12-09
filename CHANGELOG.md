@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1
+
+Documentation only; the plugin itself is unchanged from 0.1.0.
+
+- The README now installs the plugin from the Homebridge UI plugin search. It also explains how to
+  replace an early copy installed from GitHub, and how to try unreleased changes.
+
 ## 0.1.0 (first release)
 
 The first release of homebridge-pyrisco: Risco alarm systems in the Apple Home app, through a
