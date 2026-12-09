@@ -195,7 +195,7 @@ export class RiscoLocal implements LocalControl {
     this.reportedUnknown = new Set();
     this.discardSetupErrors();
     this.listening = session;
-    void this.listen(session as AsyncQueue<QueueItem>);
+    this.listen(session as AsyncQueue<QueueItem>).catch((error) => this.onHandlerError(error));
   }
 
   /**

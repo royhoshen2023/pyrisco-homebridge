@@ -2,7 +2,13 @@
 
 ## 0.1.1
 
-Documentation only; the plugin itself is unchanged from 0.1.0.
+### Fixed
+
+- Errors while setting up or updating HomeKit accessories, and unexpected errors in the background
+  connection tasks, are now caught and written to the Homebridge log instead of escaping as unhandled
+  errors. The connection keeps running. Homebridge's verified-plugin rules require this.
+
+### Documentation
 
 - The README now installs the plugin from the Homebridge UI plugin search. It also explains how to
   replace an early copy installed from GitHub, and how to try unreleased changes.

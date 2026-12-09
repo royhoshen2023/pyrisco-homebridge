@@ -404,7 +404,7 @@ export class RiscoCloud {
     }
     const controller = new AbortController();
     this.subscription = controller;
-    this.subscriptionDone = this.sseLoop(controller.signal);
+    this.subscriptionDone = this.sseLoop(controller.signal).catch((error) => this.onHandlerError(error));
   }
 
   private publishState(alarm: Alarm): void {
