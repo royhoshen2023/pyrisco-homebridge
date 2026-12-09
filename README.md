@@ -43,21 +43,44 @@ are written to the Homebridge log.
 
 ## Installation
 
-The plugin is not on npm yet, so it is installed from GitHub rather than from the Homebridge UI's plugin
-search.
+1. In the Homebridge UI, open **Plugins**.
+2. Search for `homebridge-pyrisco` and click **Install**.
+3. Restart Homebridge when asked. The log should include `Loaded plugin: homebridge-pyrisco`.
 
-1. In the Homebridge UI, open the **Terminal** from the menu at the top right.
-2. Run:
+Without the Homebridge UI, install it from the command line instead, then restart Homebridge:
+
+```bash
+npm install -g homebridge-pyrisco
+```
+
+**Updating:** when a new version is out, the Homebridge UI shows an **Update** button on the plugin.
+What changed in each version is in [CHANGELOG.md](CHANGELOG.md) and on the
+[releases page](https://github.com/royhoshen2023/pyrisco-homebridge/releases).
+
+### Switching from a GitHub install
+
+If you installed an early copy straight from GitHub, replace it with the published version. Your
+settings are kept.
+
+1. In the Homebridge UI, open the **Terminal** from the menu at the top right and run:
 
    ```bash
-   npm install github:royhoshen2023/pyrisco-homebridge#latest
+   npm uninstall homebridge-pyrisco
    ```
 
-   This downloads the plugin and compiles it, which takes a minute or two.
-3. Restart Homebridge. The log should include `Loaded plugin: homebridge-pyrisco`.
+2. Install it again from **Plugins** as above, and restart Homebridge.
 
-**Updating** is the same command, then a restart. If npm reports that nothing changed although a newer
-version exists, add `--force` to make it download again.
+### Trying unreleased changes
+
+To test fixes that are on GitHub but not yet released, run this in the Homebridge UI **Terminal**, then
+restart Homebridge:
+
+```bash
+npm install github:royhoshen2023/pyrisco-homebridge#latest
+```
+
+It compiles the plugin during install, which takes a minute or two. Go back to the released version by
+following [Switching from a GitHub install](#switching-from-a-github-install).
 
 ## Setup
 
@@ -175,7 +198,7 @@ All of the plugin's log lines start with `[Risco]`.
 | `Connection lost: …; reconnecting` | The connection dropped. Accessories show No Response until it's back. |
 | `Panel troubles: …` | The panel reports a trouble condition, such as AC power or low battery. |
 | `Risco Cloud refused the login` | The cloud user name, password or PIN is wrong. Fix it and restart Homebridge. |
-| `ERROR LOADING PLUGIN homebridge-pyrisco` … `dist/index.js` | The plugin wasn't compiled during install. Run the install command again; add `--force` if needed. |
+| `ERROR LOADING PLUGIN homebridge-pyrisco` … `dist/index.js` | A copy installed from GitHub wasn't compiled. Reinstall the published version as in [Switching from a GitHub install](#switching-from-a-github-install). |
 
 **Accessories you removed from the panel or hid in the settings** are removed from HomeKit the next
 time Homebridge starts and connects. A zone that disappears only during a reconnect is kept, so a brief
