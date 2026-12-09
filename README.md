@@ -267,3 +267,7 @@ The panel and cloud protocols are pyrisco's work, by On Freund and its contribut
 
 This plugin is licensed under Apache-2.0; see [LICENSE](LICENSE). The code in `src/lib` is translated
 from pyrisco, which is MIT-licensed; its notice is in [NOTICE](NOTICE).
+
+This project is not affiliated with, endorsed by or supported by RISCO Group. Risco and the names of
+Risco products are trademarks of RISCO Group, used here only to say which systems the plugin works
+with. The Risco Cloud connection uses an unofficial interface that Risco may change at any time.
