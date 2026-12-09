@@ -181,8 +181,11 @@ All of the plugin's log lines start with `[Risco]`.
 time Homebridge starts and connects. A zone that disappears only during a reconnect is kept, so a brief
 problem never deletes its automations.
 
-**Arming from the Home app** shows "Arming…" until the panel confirms. If the panel refuses (for
+**Arming from the Home app** shows "Arming…" while the command is sent. If the panel refuses (for
 example, because a zone is open), the Home app goes back to the previous state and the log says why.
+Over the local connection the panel doesn't report its exit delay, so during the countdown the Home app
+may briefly show Off before it shows the partition armed. Over Risco Cloud it keeps showing "Arming…"
+until the exit delay ends.
 
 ## Development
 

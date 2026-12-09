@@ -2,7 +2,7 @@
   "name": "homebridge-pyrisco",
   "displayName": "Risco Alarm (pyrisco)",
   "type": "module",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "Risco alarm panels in HomeKit, over a direct local connection or Risco Cloud. A TypeScript port of pyrisco.",
   "author": "royhoshen2023",
   "license": "Apache-2.0",
