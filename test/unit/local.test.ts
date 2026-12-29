@@ -143,3 +143,20 @@ describe('RiscoLocal against pyrisco\'s ScriptedPanel', { skip: !HAVE_PYRISCO &&
     assert.match(lost.message, /unreadable frames/);
   });
 });
+
+describe('RiscoLocal with an unknown encoding', { skip: !HAVE_PYRISCO && 'set PYRISCO_PATH to a pyrisco checkout' }, () => {
+  test('fails before opening a connection to the panel', async () => {
+    resetReconnectHistory();
+    const panel = await FakePanel.start({ zones: [1], partitions: [1] });
+    const local = new RiscoLocal('127.0.0.1', panel.port, '1234', { encoding: 'klingon' });
+    try {
+      await assert.rejects(local.connect(), /encoding is not supported/);
+      await assert.rejects(local.connect(), /encoding is not supported/);
+      await new Promise((r) => setTimeout(r, 200));
+      assert.equal((await panel.state()).sessions, 0);
+    } finally {
+      await local.disconnect();
+      await panel.stop();
+    }
+  });
+});

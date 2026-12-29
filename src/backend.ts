@@ -87,6 +87,15 @@ export abstract class Backend extends EventEmitter {
     return [...this.zones.values()];
   }
 
+  /**
+   * Ids the last session could not read but that may be in use: their
+   * accessories are kept, showing No Response.
+   */
+  unreadable(kind: 'partition' | 'zone'): ReadonlySet<number> {
+    void kind;
+    return new Set();
+  }
+
   abstract start(): void;
   abstract stop(): Promise<void>;
   abstract perform(partitionId: number, action: ArmAction | 'disarm'): Promise<void>;
@@ -233,6 +242,10 @@ export class LocalBackend extends Backend {
       }
       this.troubles = troubles;
     }
+  }
+
+  override unreadable(kind: 'partition' | 'zone'): ReadonlySet<number> {
+    return kind === 'zone' ? this.local.refusedZones : this.local.refusedPartitions;
   }
 
   async perform(partitionId: number, action: ArmAction | 'disarm'): Promise<void> {

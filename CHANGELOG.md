@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1.4
+
+### Fixed
+
+- **Accessories are kept for zones the panel refuses to describe.** If the panel refused a zone's
+  type or status twice when Homebridge started, the zone was left out and its accessory was removed
+  from HomeKit, with its room and automations. Such zones, and partitions the panel refuses to
+  describe, now keep their accessories, which show No Response until the panel describes them. Only a
+  zone the panel reports as unused is removed.
+- **An unknown label encoding is a settings error.** A wrong `encoding` used to fail each connection
+  attempt after it had opened, leaving the connection open with nothing watching it, which could stop
+  Homebridge. The setting is now checked when the settings are read. If it's wrong, the plugin logs
+  `Invalid config` and doesn't connect, so no connection is left open.
+- **Risco Cloud: only a wrong login stops the retries.** Any answer to the login without an access
+  token, such as a server error, was taken as a wrong user name or password, and the plugin stopped
+  trying until Homebridge restarted. Now only an answer that says the login is wrong does that.
+  Anything else is retried, with the usual growing wait.
+
 ## 0.1.3
 
 ### Fixed

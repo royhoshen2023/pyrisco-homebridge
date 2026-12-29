@@ -66,6 +66,8 @@ export class RiscoLocal implements LocalControl {
   private legacyPanel = false;
   private reportedUnknown = new Set<string>();
   private leftOut: Error[] = [];
+  private readonly _refusedZones = new Set<number>();
+  private readonly _refusedPartitions = new Set<number>();
   /** Bounded error backlog for the first handler registered. */
   private undelivered: Error[] = [];
   /** Receive order of the status each object was read with at connect. */
@@ -82,6 +84,19 @@ export class RiscoLocal implements LocalControl {
 
   get zones(): Map<number, LocalZone> | null {
     return this._zones;
+  }
+
+  /**
+   * Zones and partitions left out of the last connect because the panel
+   * refused to describe them: they may be in use, unlike those the panel
+   * reported unused.
+   */
+  get refusedZones(): ReadonlySet<number> {
+    return this._refusedZones;
+  }
+
+  get refusedPartitions(): ReadonlySet<number> {
+    return this._refusedPartitions;
   }
 
   get partitions(): Map<number, LocalPartition> | null {
@@ -148,6 +163,8 @@ export class RiscoLocal implements LocalControl {
       throw new CannotConnectError('disconnect() was called while connecting');
     }
     this.leftOut = [];
+    this._refusedZones.clear();
+    this._refusedPartitions.clear();
     this.undelivered = [];
     this.snapshots = new Map();
     await this.rs.connect();
@@ -375,7 +392,9 @@ export class RiscoLocal implements LocalControl {
       if (error instanceof CommunicationError || !(error instanceof OperationError)) {
         throw error;
       }
-      // How an unused slot answers on some models.
+      // How an unused slot answers on some models, but also a partition
+      // the panel would not describe this time: keep any accessory it has.
+      this._refusedPartitions.add(partitionId);
       return null;
     }
     if (!status.includes('E')) {
@@ -400,7 +419,9 @@ export class RiscoLocal implements LocalControl {
       if (error instanceof CommunicationError || !(error instanceof OperationError)) {
         throw error;
       }
-      // Silently omit: an unused slot and a twice-refused zone look the same.
+      // An unused slot and a twice-refused zone look the same: omit it, but
+      // keep any accessory it has. Only type 0 says that it is unused.
+      this._refusedZones.add(zoneId);
       return null;
     }
     if (zoneType === 0) {
@@ -421,6 +442,7 @@ export class RiscoLocal implements LocalControl {
         throw error;
       }
       reports.push(new OperationError(`Zone ${zoneId} left out: the panel refused its status`, { cause: error }));
+      this._refusedZones.add(zoneId);
       return null;
     }
     if (status.endsWith('N')) {
