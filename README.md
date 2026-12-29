@@ -204,7 +204,9 @@ All of the plugin's log lines start with `[Risco]`.
 
 **Accessories you removed from the panel or hid in the settings** are removed from HomeKit the next
 time Homebridge starts and connects. A zone that disappears only during a reconnect is kept, so a brief
-problem never deletes its automations.
+problem never deletes its automations. So is a zone or partition the panel refuses to describe at
+startup: only one the panel reports as unused is removed. Until the panel describes it, it shows No
+Response.
 
 **Arming from the Home app** shows "Arming…" while the command is sent. If the panel refuses (for
 example, because a zone is open), the Home app goes back to the previous state and the log says why.

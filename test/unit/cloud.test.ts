@@ -1,7 +1,7 @@
 import { describe, test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { Alarm, CloudEvent, RiscoCloud } from '../../src/lib/cloud/riscoCloud.js';
-import { UnauthorizedError } from '../../src/lib/common.js';
+import { OperationError, UnauthorizedError } from '../../src/lib/common.js';
 import { FakeCloud } from './fakeCloud.js';
 import { waitFor } from './helpers.js';
 
@@ -37,6 +37,15 @@ describe('RiscoCloud against a fake Risco Cloud', () => {
 
   test('wrong password is an UnauthorizedError', async () => {
     await assert.rejects(make('nope').login(), UnauthorizedError);
+  });
+
+  test('a login answer without a token that is not a 401 can be retried', async () => {
+    cloud.loginErrors = 1;
+    const api = make();
+    await assert.rejects(api.login(), (error: Error) =>
+      error instanceof OperationError && !(error instanceof UnauthorizedError) && /Internal server error/.test(error.message));
+    await api.login();
+    assert.equal(api.siteId, 7);
   });
 
   test('arm, partial arm, disarm and bypass', async () => {

@@ -101,6 +101,12 @@ export function parseConfig(config: PlatformConfig): RiscoConfig {
     bypassSwitches: Boolean(config.bypassSwitches),
     logEvents: config.logEvents === undefined ? true : Boolean(config.logEvents),
   };
+  try {
+    new TextDecoder(parsed.encoding);
+  } catch {
+    throw new ConfigError(`"encoding" ${JSON.stringify(parsed.encoding)} is not a text encoding Node.js knows, ` +
+      'such as utf-8 or windows-1255');
+  }
   if (connection === 'local' && (!parsed.host || !parsed.code)) {
     throw new ConfigError('"host" and "code" are required for a local connection');
   }

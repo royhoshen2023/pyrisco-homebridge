@@ -240,11 +240,14 @@ export class RiscoSocket {
     try {
       await this.waitBeforeReconnect();
       this.checkNotDisconnected();
+      // Make everything that can throw before the socket is open, so a
+      // socket never exists without a session that closes it.
+      const crypt = new RiscoCrypt(this.encoding);
       const socket = await this.openSocket();
       const session: Session = {
         socket,
         queue: new AsyncQueue(),
-        crypt: new RiscoCrypt(this.encoding),
+        crypt,
         semaphore: new Semaphore(this.maxConcurrency),
         futures: new Array(MAX_CMD_ID).fill(null),
         held: new Array(MAX_CMD_ID).fill(false),

@@ -347,12 +347,16 @@ export class RiscoCloud {
     // Username and password.
     const json = await this.postJson(`${this.baseUrl}/api/auth/login`,
       { userName: this.username, password: this.password }, {});
+    // Only an answer that says so means the login is wrong: that stops the
+    // plugin retrying. Anything else without a token (a server error, a
+    // changed reply) is worth trying again.
     if (json.status === 401) {
       throw new UnauthorizedError('Invalid username or password');
     }
     this.accessToken = json.response?.accessToken ?? null;
     if (!this.accessToken) {
-      throw new UnauthorizedError('Invalid username or password');
+      const detail = json.errorText ?? (json.status !== undefined ? `status ${json.status}` : 'no access token');
+      throw new OperationError(`Risco Cloud login failed: ${detail}`);
     }
     // Site.
     const sites = await this.authenticatedPost(`${this.baseUrl}/api/wuws/site/GetAll`, {});
@@ -364,6 +368,9 @@ export class RiscoCloud {
     this._siteUuid = sites[0].siteUUID;
     // PIN.
     const resp = await this.authenticatedPost(this.siteUrl('Login'), { languageId: this.language, pinCode: this.pin });
+    if (!resp?.sessionId) {
+      throw new OperationError('Risco Cloud did not open a session for the site');
+    }
     this.sessionId = resp.sessionId;
   }
 

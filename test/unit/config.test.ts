@@ -32,3 +32,9 @@ test('arm modes and zones are validated', () => {
   assert.throws(() => parseConfig({ ...ok, zones: [{ id: 'x' }] }), ConfigError);
   assert.throws(() => parseConfig({ ...ok, zones: [{ id: 1, sensor: 'smoke' }] }), ConfigError);
 });
+
+test('an unknown encoding is a config error, not a connection error', () => {
+  const ok = { ...base, host: 'h', code: '1' };
+  assert.equal(parseConfig({ ...ok, encoding: 'windows-1255' }).encoding, 'windows-1255');
+  assert.throws(() => parseConfig({ ...ok, encoding: 'klingon' }), ConfigError);
+});

@@ -159,6 +159,23 @@ export class RiscoPlatform implements DynamicPlatformPlugin {
     return accessory;
   }
 
+  /**
+   * Whether the panel would not describe the accessory's partition or zone
+   * this time. It may still be in use, so it is kept, showing No Response.
+   */
+  private unreadable(accessory: PlatformAccessory): boolean {
+    const context = accessory.context as AccessoryContext;
+    if (!this.backend.unreadable(context.kind).has(context.id)) {
+      return false;
+    }
+    if (context.kind === 'zone' && this.zoneSensor(context.id) === 'none') {
+      return false; // hidden in the settings: remove it anyway
+    }
+    this.log.warn(`The panel did not describe ${context.kind} ${context.id} (${accessory.displayName}); ` +
+      'keeping its accessory, which shows No Response until the panel does.');
+    return true;
+  }
+
   /** A session started: create accessories for new objects and show every status. */
   private sync(info: PanelInfo): void {
     const created: PlatformAccessory[] = [];
@@ -195,12 +212,16 @@ export class RiscoPlatform implements DynamicPlatformPlugin {
       this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, created);
     }
 
-    // The state used to set up may be a last known one, not live.
-    if (!this.backend.available) {
-      for (const a of this.partitionAccessories.values()) {
+    // The state used to set up may be a last known one, not live, and kept
+    // accessories may have no partition or zone this session.
+    const available = this.backend.available;
+    for (const [id, a] of this.partitionAccessories) {
+      if (!available || !this.backend.partition(id)) {
         a.availability(false);
       }
-      for (const a of this.zoneAccessories.values()) {
+    }
+    for (const [id, a] of this.zoneAccessories) {
+      if (!available || !this.backend.zone(id)) {
         a.availability(false);
       }
     }
@@ -216,7 +237,7 @@ export class RiscoPlatform implements DynamicPlatformPlugin {
     // reconnect that misses an object must not delete its HomeKit setup.
     if (this.firstSync) {
       this.firstSync = false;
-      const stale = [...this.cached.values()].filter((a) => !wanted.has(a.UUID));
+      const stale = [...this.cached.values()].filter((a) => !wanted.has(a.UUID) && !this.unreadable(a));
       for (const accessory of stale) {
         this.log.info('Removing accessory no longer on the panel or in the config:', accessory.displayName);
         this.cached.delete(accessory.UUID);

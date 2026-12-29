@@ -19,6 +19,8 @@ export class FakeCloud {
   private cached: ReturnType<FakeCloud['state']> | null = null;
   /** Answer the next N GetState calls without the partitions and zones. */
   omitLists = 0;
+  /** Answer the next N logins with a server error and no token. */
+  loginErrors = 0;
   /** Answer the next N site calls with status 401. */
   expireSessions = 0;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -80,6 +82,10 @@ export class FakeCloud {
       };
       if (path === '/api/auth/login') {
         this.logins++;
+        if (this.loginErrors > 0) {
+          this.loginErrors--;
+          return send({ status: 500, errorText: 'Internal server error' });
+        }
         if (body.password !== 'secret') {
           return send({ status: 401, errorText: 'bad' });
         }
