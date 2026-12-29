@@ -36,24 +36,25 @@ class Harness {
   platform!: RiscoPlatform;
   backend!: CloudBackend;
 
-  constructor(private readonly cloud: FakeCloud) {
+  constructor(private readonly cloud: FakeCloud, private readonly config: PlatformConfig = CONFIG) {
     const events = this.api as unknown as EventEmitter;
     events.on('registerPlatformAccessories', (a: PlatformAccessory[]) => this.registered.push(...a));
     events.on('unregisterPlatformAccessories', (a: PlatformAccessory[]) => this.unregistered.push(...a));
   }
 
   /** Accessories as Homebridge would restore them from its cache. */
-  cache(kind: 'partition' | 'zone', id: number): void {
+  cache(kind: 'partition' | 'zone', id: number): PlatformAccessory {
     const uuid = this.api.hap.uuid.generate(`risco:uuid-7:${kind}:${id}`);
     const accessory = new this.api.platformAccessory(`${kind} ${id}`, uuid);
     accessory.context = { panelId: 'uuid-7', kind, id };
     this.cached.push(accessory);
+    return accessory;
   }
 
   private readonly cached: PlatformAccessory[] = [];
 
   start(): void {
-    this.platform = new RiscoPlatform(this.logged.log, CONFIG, this.api, (log, settings) =>
+    this.platform = new RiscoPlatform(this.logged.log, this.config, this.api, (log, settings) =>
       (this.backend = new CloudBackend(log, settings, { baseUrl: this.cloud.baseUrl })));
     for (const accessory of this.cached) {
       this.platform.configureAccessory(accessory);
@@ -225,6 +226,41 @@ describe('Platform: a first sync with no partitions', () => {
       assert.deepEqual(h.unregistered, []);
     } finally {
       await h.stop();
+      await cloud.stop();
+    }
+  });
+});
+
+describe('Platform: invalid config', () => {
+  test('cached accessories show No Response and accept no commands', async () => {
+    const cloud = await new FakeCloud().start();
+    const noPin = { ...CONFIG };
+    delete noPin.pin;
+    const h = new Harness(cloud, noPin);
+    const { Service: S, Characteristic: C } = h.api.hap;
+    // As a previous run left them: armed away, door open, bypass on.
+    const partition = h.cache('partition', 0);
+    partition.addService(S.SecuritySystem)
+      .updateCharacteristic(C.SecuritySystemCurrentState, C.SecuritySystemCurrentState.AWAY_ARM)
+      .updateCharacteristic(C.SecuritySystemTargetState, C.SecuritySystemTargetState.AWAY_ARM);
+    const zone = h.cache('zone', 0);
+    zone.addService(S.MotionSensor).updateCharacteristic(C.MotionDetected, true);
+    zone.addService(S.Switch, 'Front door Bypass', 'bypass').updateCharacteristic(C.On, true);
+    try {
+      h.start();
+      assert.ok(h.logged.lines.some((l) => l.level === 'error' && l.text.includes('Invalid config')));
+      const NO_RESPONSE = -70402;
+      assert.deepEqual(await h.read('partition', 0, S.SecuritySystem, C.SecuritySystemCurrentState), { status: NO_RESPONSE });
+      assert.deepEqual(await h.read('partition', 0, S.SecuritySystem, C.SecuritySystemTargetState), { status: NO_RESPONSE });
+      assert.deepEqual(await h.read('zone', 0, S.MotionSensor, C.MotionDetected), { status: NO_RESPONSE });
+      const T = C.SecuritySystemTargetState;
+      assert.deepEqual(await h.write('partition', 0, S.SecuritySystem, T, T.DISARM), { status: NO_RESPONSE });
+      assert.deepEqual(await h.write('zone', 0, S.Switch, C.On, false), { status: NO_RESPONSE });
+      // Kept for when the config is fixed, and nothing was sent anywhere.
+      assert.deepEqual(h.unregistered, []);
+      assert.deepEqual(cloud.requests, []);
+      assert.equal(cloud.logins, 0);
+    } finally {
       await cloud.stop();
     }
   });

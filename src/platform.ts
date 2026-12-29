@@ -45,7 +45,8 @@ export class RiscoPlatform implements DynamicPlatformPlugin {
       this.settings = parseConfig(config);
     } catch (error) {
       if (error instanceof ConfigError) {
-        log.error(`Invalid config: ${error.message}. The plugin will not start.`);
+        log.error(`Invalid config: ${error.message}. The plugin will not start; ` +
+          'its accessories show No Response until the config is fixed.');
         return;
       }
       throw error;
@@ -79,7 +80,15 @@ export class RiscoPlatform implements DynamicPlatformPlugin {
   configureAccessory(accessory: PlatformAccessory): void {
     this.cached.set(accessory.UUID, accessory);
     if (!this.backend) {
-      return; // invalid config
+      // Invalid config: nothing can reach the panel. Keep the accessory, so
+      // fixing the config brings it back as it was, but don't let HomeKit
+      // show its cached state or accept commands.
+      try {
+        this.answerNoResponse(accessory);
+      } catch (error) {
+        this.log.error(`Error restoring ${accessory.displayName} from the cache:`, describe(error));
+      }
+      return;
     }
     // Attach handlers now, so HomeKit gets "No Response" rather than stale values until the panel answers.
     const context = accessory.context as AccessoryContext;
@@ -96,6 +105,29 @@ export class RiscoPlatform implements DynamicPlatformPlugin {
     } catch (error) {
       // It is set up again when the panel connects.
       this.log.error(`Error restoring ${accessory.displayName} from the cache:`, describe(error));
+    }
+  }
+
+  /** Answer every read and write of the accessory's status with "No Response". */
+  private answerNoResponse(accessory: PlatformAccessory): void {
+    const { Characteristic, Service } = this;
+    const failure = () => {
+      throw this.communicationFailure();
+    };
+    for (const service of accessory.services) {
+      if (service.UUID === Service.AccessoryInformation.UUID) {
+        continue;
+      }
+      for (const characteristic of service.characteristics) {
+        if (characteristic.UUID === Characteristic.Name.UUID || characteristic.UUID === Characteristic.ConfiguredName.UUID) {
+          continue;
+        }
+        characteristic.onGet(failure);
+        if (characteristic.props.perms.includes(this.api.hap.Perms.PAIRED_WRITE)) {
+          characteristic.onSet(failure);
+        }
+        characteristic.updateValue(this.communicationFailure());
+      }
     }
   }
 

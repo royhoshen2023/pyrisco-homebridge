@@ -198,6 +198,7 @@ All of the plugin's log lines start with `[Risco]`.
 | `Not reconnecting for another … s: the last … sessions were lost soon after connecting` | The connection keeps dropping right after it opens. The plugin waits before reconnecting so it doesn't hammer the panel. This usually means another program is connected, or the panel needs a lower **Commands in flight**. |
 | `Connection lost: …; reconnecting` | The connection dropped. Accessories show No Response until it's back. |
 | `Panel troubles: …` | The panel reports a trouble condition, such as AC power or low battery. |
+| `Invalid config: …` | A setting is missing or wrong, for example cloud mode without a PIN. The plugin doesn't start, and its accessories show No Response until you fix the setting and restart Homebridge. |
 | `Risco Cloud refused the login` | The cloud user name, password or PIN is wrong. Fix it and restart Homebridge. |
 | `ERROR LOADING PLUGIN homebridge-pyrisco` … `dist/index.js` | A copy installed from GitHub wasn't compiled. Reinstall the published version as in [Switching from a GitHub install](#switching-from-a-github-install). |
 
