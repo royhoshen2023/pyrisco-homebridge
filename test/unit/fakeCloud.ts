@@ -11,6 +11,14 @@ export class FakeCloud {
   bypassed = false;
   /** Answer the next N GetState calls that ask the panel with result 72. */
   panelUnreachable = 0;
+  /**
+   * The panel is offline: calls that ask the panel get result 72, and calls
+   * that don't get the state from when it went offline.
+   */
+  offline = false;
+  private cached: ReturnType<FakeCloud['state']> | null = null;
+  /** Answer the next N GetState calls without the partitions and zones. */
+  omitLists = 0;
   /** Answer the next N site calls with status 401. */
   expireSessions = 0;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -90,7 +98,21 @@ export class FakeCloud {
         this.expireSessions--;
         return send({ status: 401, errorText: 'expired' });
       }
+      if (!this.offline) {
+        this.cached = null;
+      } else if (path.includes('/ControlPanel/') && !path.endsWith('/GetEventLog')) {
+        this.cached ??= this.state();
+        if (body.fromControlPanel) {
+          return send({ status: 200, result: 72 });
+        }
+        const cached = this.cached;
+        return send({ status: 200, result: 0, response: path.endsWith('/GetState') ? { state: { status: cached } } : cached });
+      }
       if (path === '/api/wuws/site/7/ControlPanel/GetState') {
+        if (this.omitLists > 0) {
+          this.omitLists--;
+          return send({ status: 200, result: 0, response: { state: { status: {} } } });
+        }
         if (body.fromControlPanel && this.panelUnreachable > 0) {
           this.panelUnreachable--;
           return send({ status: 200, result: 72 });
