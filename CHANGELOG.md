@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.3
+
+### Fixed
+
+- **No Response when the settings are incomplete.** With a setting missing or wrong, for example
+  cloud mode without a PIN, the plugin doesn't start. Accessories saved from an earlier run were left
+  without handlers, so the Home app showed their old alarm and sensor states as if they were live, and
+  accepted arm, disarm and bypass without sending anything to the panel. They now show No Response and
+  refuse commands until the settings are fixed. They're kept, with their rooms, names and automations.
+
 ## 0.1.2
 
 ### Fixed
