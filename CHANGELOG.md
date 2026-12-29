@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.2
+
+### Fixed
+
+- **Risco Cloud: No Response while the panel is offline.** When the panel isn't connected to Risco
+  Cloud, the cloud answers with its last known state. The plugin showed that state as if it were
+  live, and checked arm, disarm and bypass commands against it. Accessories now show No Response
+  until the panel answers again, as the README says. Commands are refused while it's offline, and a
+  command answer that comes from the cloud's cache is reported as failed instead of shown. The plugin
+  asks Risco Cloud again every minute, and when the event stream says the panel went offline or came
+  back.
+- **Accessories are no longer removed after an incomplete first answer.** If the first Risco Cloud
+  answer had no list of partitions or zones, every cached accessory was removed from HomeKit, with its
+  room, name and automations. The plugin now waits for an answer with both lists. Also, for either
+  connection, it never removes accessories based on an answer with no partitions.
+
 ## 0.1.1
 
 ### Fixed

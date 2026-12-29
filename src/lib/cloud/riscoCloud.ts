@@ -246,6 +246,8 @@ export class RiscoCloud {
   private lastStatusUpdate: number | null = null;
   private lastEventUpdate: string | null = null;
   private latestState: Alarm | null = null;
+  /** The panel's link to RiscoCloud as the event stream last reported it. */
+  private panelOffline = false;
   private subscription: AbortController | null = null;
   private subscriptionDone: Promise<void> | null = null;
 
@@ -376,6 +378,7 @@ export class RiscoCloud {
   async close(): Promise<void> {
     this.sessionId = null;
     this.latestState = null;
+    this.panelOffline = false;
     const subscription = this.subscription;
     this.subscription = null;
     if (subscription) {
@@ -470,16 +473,25 @@ export class RiscoCloud {
   }
 
   private async handleRuntimeUpdate(data: Raw): Promise<void> {
-    if (data.IsOffline) {
+    // pyrisco ignores offline updates. Read the state again when the panel's
+    // link changes instead: while it is offline, RiscoCloud answers from its
+    // cache, and the Alarm says so.
+    const offline = Boolean(data.IsOffline);
+    const linkChanged = offline !== this.panelOffline;
+    this.panelOffline = offline;
+    if (offline) {
+      if (linkChanged) {
+        await this.refreshState();
+      }
       return;
     }
     const ts: string | undefined = data.LastStatusUpdate;
-    if (ts) {
-      const updateTime = parseTimestamp(ts);
-      if (this.lastStatusUpdate === null || updateTime > this.lastStatusUpdate) {
-        const [resp, assumed] = await this.sitePost('ControlPanel/GetState', {});
+    const updateTime = ts ? parseTimestamp(ts) : null;
+    const newer = updateTime !== null && (this.lastStatusUpdate === null || updateTime > this.lastStatusUpdate);
+    if (newer || linkChanged) {
+      await this.refreshState();
+      if (newer) {
         this.lastStatusUpdate = updateTime;
-        this.publishState(new Alarm(this, resp.state.status, assumed));
       }
     }
     const eventTs: string | undefined = data.LastEventUpdated;
@@ -492,6 +504,14 @@ export class RiscoCloud {
         callHandlers(this.eventHandlers, [events], this.onHandlerError);
       }
     }
+  }
+
+  /** Read partitions and zones from RiscoCloud now and tell the state handlers. */
+  async refreshState(): Promise<Alarm> {
+    const [resp, assumed] = await this.sitePost('ControlPanel/GetState', {});
+    const alarm = new Alarm(this, resp.state.status, assumed);
+    this.publishState(alarm);
+    return alarm;
   }
 
   /** Get partitions and zones; the cached state while subscribed. */

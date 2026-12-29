@@ -30,7 +30,8 @@ You choose what Away, Home and Night each do on the panel: full arm, partial (st
 of groups A to D. You can hide modes you don't use.
 
 When the panel can't be reached, its accessories show **No Response** and the plugin keeps trying to
-reconnect. Panel troubles (AC power, low battery, box tamper and so on) and the panel's event messages
+reconnect. Over Risco Cloud this includes the panel being offline from the cloud: the cloud's last
+known state is not shown as current, and Home app commands are refused until the panel answers again. Panel troubles (AC power, low battery, box tamper and so on) and the panel's event messages
 are written to the Homebridge log.
 
 ## Requirements

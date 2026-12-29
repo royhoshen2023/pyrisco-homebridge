@@ -36,6 +36,8 @@ export class RiscoPlatform implements DynamicPlatformPlugin {
     readonly log: Logging,
     config: PlatformConfig,
     readonly api: API,
+    /** For tests; Homebridge passes three arguments. */
+    makeBackend?: (log: Logging, settings: RiscoConfig) => Backend,
   ) {
     this.Service = api.hap.Service;
     this.Characteristic = api.hap.Characteristic;
@@ -48,7 +50,7 @@ export class RiscoPlatform implements DynamicPlatformPlugin {
       }
       throw error;
     }
-    this.backend = this.settings.connection === 'cloud'
+    this.backend = makeBackend ? makeBackend(log, this.settings) : this.settings.connection === 'cloud'
       ? new CloudBackend(log, this.settings)
       : new LocalBackend(log, this.settings);
     this.backend.on('synced', (info: PanelInfo) => this.sync(info));
@@ -159,6 +161,23 @@ export class RiscoPlatform implements DynamicPlatformPlugin {
 
     if (created.length > 0) {
       this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, created);
+    }
+
+    // The state used to set up may be a last known one, not live.
+    if (!this.backend.available) {
+      for (const a of this.partitionAccessories.values()) {
+        a.availability(false);
+      }
+      for (const a of this.zoneAccessories.values()) {
+        a.availability(false);
+      }
+    }
+
+    // A panel always has a partition: an answer without one is incomplete,
+    // and must not remove the accessories (and their HomeKit setup).
+    if (this.firstSync && this.backend.allPartitions().length === 0) {
+      this.log.warn('The panel reported no partitions; keeping the accessories from the last run.');
+      return;
     }
 
     // Remove what the panel or the config no longer has, once per run: a

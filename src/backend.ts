@@ -7,7 +7,7 @@ import { EventEmitter } from 'events';
 import type { Logging } from 'homebridge';
 
 import type { ArmAction, RiscoConfig } from './config.js';
-import { Alarm, CloudEvent, RiscoCloud } from './lib/cloud/riscoCloud.js';
+import { Alarm, CloudEvent, CloudOptions, RiscoCloud } from './lib/cloud/riscoCloud.js';
 import {
   ConnectionLostError, GroupName, MaxRetriesError, OperationError, Partition, UnauthorizedError, Zone, describe,
 } from './lib/common.js';
@@ -260,13 +260,22 @@ export class LocalBackend extends Backend {
 }
 
 export class CloudBackend extends Backend {
+  /** How often to ask Risco Cloud again while the panel is not answering it. */
+  static offlinePollMs = 60_000;
   private cloud: RiscoCloud;
   private running = false;
   private synced = false;
+  private loggedIn = false;
+  /** RiscoCloud answers from its cache: the panel is not reachable. */
+  private panelOffline = false;
+  private polling = false;
+  private warnedIncomplete = false;
 
-  constructor(log: Logging, config: RiscoConfig) {
+  /** `cloudOptions` is for tests. */
+  constructor(log: Logging, config: RiscoConfig, cloudOptions: CloudOptions = {}) {
     super(log, config);
     this.cloud = new RiscoCloud(config.username, config.password, config.pin, {
+      ...cloudOptions,
       language: config.language,
       onHandlerError: (error) => log.error('Error handling a cloud update:', describe(error)),
     });
@@ -281,6 +290,7 @@ export class CloudBackend extends Backend {
 
   async stop(): Promise<void> {
     this.stopped = true;
+    this.loggedIn = false;
     this.wakeAll();
     await this.cloud.close();
   }
@@ -294,9 +304,11 @@ export class CloudBackend extends Backend {
       let delay = MIN_RETRY;
       while (!this.stopped) {
         try {
+          this.loggedIn = false;
           await this.cloud.close();
           this.synced = false;
           await this.cloud.login();
+          this.loggedIn = true;
           this.cloud.subscribeStates();
           this.log.info(`Logged in to Risco Cloud, site "${this.cloud.siteName}".`);
           return;
@@ -318,6 +330,7 @@ export class CloudBackend extends Backend {
   private onError(error: unknown): void {
     if (error instanceof MaxRetriesError) {
       this.log.warn(`Lost the Risco Cloud event stream: ${describe(error.lastError)}; logging in again`);
+      this.loggedIn = false;
       this.setAvailable(false);
       this.background('connecting to Risco Cloud', this.run());
     } else {
@@ -334,10 +347,18 @@ export class CloudBackend extends Backend {
   }
 
   private onState(alarm: Alarm): void {
-    if (alarm.assumedControlPanelState) {
-      this.log.debug('The panel is not answering Risco Cloud; showing the cloud\'s last known state');
-    }
     if (!this.synced) {
+      // Accessories are created from the first answer, and accessories it
+      // leaves out are removed: wait for one that lists both.
+      if (!Array.isArray(alarm.raw.partitions) || !Array.isArray(alarm.raw.zones)) {
+        if (!this.warnedIncomplete) {
+          this.warnedIncomplete = true;
+          this.log.warn('Risco Cloud answered without the list of partitions and zones; ' +
+            'waiting for a full answer before setting up accessories.');
+        }
+        this.schedulePoll();
+        return;
+      }
       this.partitions.clear();
       this.zones.clear();
       for (const p of alarm.partitions.values()) {
@@ -353,12 +374,59 @@ export class CloudBackend extends Backend {
         firmware: '',
       };
       this.synced = true;
-      this.setAvailable(true);
+      this.setPanelOffline(alarm.assumedControlPanelState);
       this.safeEmit('synced', this.info);
       return;
     }
+    if (alarm.assumedControlPanelState) {
+      // RiscoCloud's last known state, not the panel's: don't show it as live.
+      this.setPanelOffline(true);
+      return;
+    }
     this.apply(alarm);
-    this.setAvailable(true);
+    this.setPanelOffline(false);
+  }
+
+  /**
+   * Show "No Response" while RiscoCloud cannot reach the panel, and keep
+   * asking until it can.
+   */
+  private setPanelOffline(offline: boolean): void {
+    if (offline && !this.panelOffline) {
+      this.log.warn('The panel is not answering Risco Cloud; accessories show No Response until it does.');
+    } else if (!offline && this.panelOffline) {
+      this.log.info('The panel is answering Risco Cloud again.');
+    }
+    this.panelOffline = offline;
+    this.setAvailable(!offline);
+    if (offline) {
+      this.schedulePoll();
+    }
+  }
+
+  private schedulePoll(): void {
+    if (!this.polling && !this.stopped) {
+      this.polling = true;
+      this.background('asking Risco Cloud for the panel state', this.poll());
+    }
+  }
+
+  private async poll(): Promise<void> {
+    try {
+      while (!this.stopped && this.loggedIn && (!this.synced || this.panelOffline)) {
+        await this.wait(CloudBackend.offlinePollMs);
+        if (this.stopped || !this.loggedIn) {
+          break;
+        }
+        try {
+          await this.cloud.refreshState(); // the answer arrives through onState
+        } catch (error) {
+          this.log.debug('Risco Cloud state request failed:', describe(error));
+        }
+      }
+    } finally {
+      this.polling = false;
+    }
   }
 
   /** Apply what an answer carries; control answers may leave out zones. */
@@ -371,7 +439,23 @@ export class CloudBackend extends Backend {
     }
   }
 
+  /** Apply a command's answer, unless it is RiscoCloud's cached state. */
+  private applyCommandAnswer(alarm: Alarm, what: string): void {
+    if (alarm.assumedControlPanelState) {
+      this.setPanelOffline(true);
+      throw new OperationError(`The panel did not answer Risco Cloud; ${what} was not confirmed`);
+    }
+    this.apply(alarm);
+  }
+
+  private requireOnline(): void {
+    if (!this.available) {
+      throw new OperationError('The panel cannot be reached through Risco Cloud');
+    }
+  }
+
   async perform(partitionId: number, action: ArmAction | 'disarm'): Promise<void> {
+    this.requireOnline();
     let alarm: Alarm;
     if (action === 'disarm') {
       alarm = await this.cloud.disarm(partitionId);
@@ -384,10 +468,11 @@ export class CloudBackend extends Backend {
     } else {
       throw new OperationError(`Arm mode ${action} is not enabled`);
     }
-    this.apply(alarm);
+    this.applyCommandAnswer(alarm, `${action} of partition ${partitionId}`);
   }
 
   async bypass(zoneId: number, bypass: boolean): Promise<void> {
-    this.apply(await this.cloud.bypassZone(zoneId, bypass));
+    this.requireOnline();
+    this.applyCommandAnswer(await this.cloud.bypassZone(zoneId, bypass), `bypass of zone ${zoneId}`);
   }
 }
